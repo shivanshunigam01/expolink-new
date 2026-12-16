@@ -32,6 +32,7 @@ function Form({ mode }) {
         <Submit busy={submit.busy} className="w-full">{join ? 'Create account' : 'Sign in'}</Submit>
       </form>
       <p className="mt-6">{join ? 'Already have an account? ' : 'New to ExpoLink? '}<Link className="link" href={`${join ? '/login' : '/register'}${next ? `?next=${encodeURIComponent(next)}` : ''}`}>{join ? 'Sign in' : 'Create an account'}</Link></p>
+      <p className="mt-4 text-sm text-slate">By continuing you agree to our <Link className="link" href="/privacy">Privacy Policy</Link>.</p>
     </main>
   );
 }

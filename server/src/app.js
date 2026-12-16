@@ -12,7 +12,9 @@ import vendor from './routes/vendor.js';
 import admin from './routes/admin.js';
 
 export const app = express();
-app.set('trust proxy', 1); // one proxy in front: nginx in production, Next.js in development
+// Trust one hop only (Hostinger nginx, or Next.js rewrite proxy in local dev).
+// Do not raise this to trust client-supplied X-Forwarded-For chains; nginx overwrites that header.
+app.set('trust proxy', 1);
 app.use(helmet());
 app.post('/api/payments/webhook', express.raw({ type: '*/*', limit: '200kb' }), webhook);
 app.use(express.json({ limit: '200kb' }), cookieParser());

@@ -2,6 +2,9 @@
   "name": "expolink-web",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "dev": "next dev -p 3002",
     "build": "next build",
@@ -9,7 +12,6 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
-    "@next/swc-win32-x64-msvc": "^16.5.2",
     "@tailwindcss/postcss": "^4.3.5",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.92.0",

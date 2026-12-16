@@ -39,6 +39,6 @@ export default function Landing() {
     <section id="contact" className="mx-auto grid max-w-6xl gap-10 px-5 py-16 lg:grid-cols-[1fr_1.4fr] lg:py-24">
       <div><h2 className="text-3xl sm:text-4xl">Talk to us</h2><p className="mt-4 max-w-sm leading-relaxed text-slate">Running an expo, supplying one, or need something you cannot find? Send a message.</p></div><Contact />
     </section>
-    <footer className="bg-ink text-white"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-5 py-10"><div><Logo light /><p className="mt-3">Find Exhibitors. Find Suppliers. Win Business.</p></div><nav className="flex flex-wrap gap-5 font-semibold"><Link href="/app/market">Supplies</Link><Link href="/app/expos">Expos</Link><Link href="/login">Sign in</Link></nav></div></footer>
+    <footer className="bg-ink text-white"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-5 py-10"><div><Logo light /><p className="mt-3">Find Exhibitors. Find Suppliers. Win Business.</p></div><nav className="flex flex-wrap gap-5 font-semibold"><Link href="/app/market">Supplies</Link><Link href="/app/expos">Expos</Link><Link href="/privacy">Privacy</Link><Link href="/login">Sign in</Link></nav></div></footer>
   </>;
 }

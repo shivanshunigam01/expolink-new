@@ -21,7 +21,7 @@ function Remove() {
 export default function Account() {
   const { user, loading, setUser } = useUser(), signOut = useSignOut(), [sheet, setSheet] = useState('');
   if (loading) return <p role="status">Loading</p>;
-  if (!user) return <div className="max-w-md"><h1 className="text-2xl md:text-3xl">Your account</h1><p className="my-4 text-slate">Sign in to place orders, book tickets and track deliveries.</p><div className="flex gap-3"><Link className="btn" href="/login">Sign in</Link><Link className="btn btn-quiet" href="/register">Create account</Link></div></div>;
+  if (!user) return <div className="max-w-md"><h1 className="text-2xl md:text-3xl">Your account</h1><p className="my-4 text-slate">Sign in to place orders, book tickets and track deliveries.</p><div className="flex gap-3"><Link className="btn" href="/login">Sign in</Link><Link className="btn btn-quiet" href="/register">Create account</Link></div><p className="mt-6 text-sm text-slate"><Link className="link" href="/privacy">Privacy Policy</Link></p></div>;
   const row = 'flex w-full items-center justify-between py-4 text-left font-semibold', close = () => setSheet('');
   return <div className="max-w-xl"><h1 className="text-2xl md:text-3xl">{user.name}</h1><p className="mt-1 text-slate">{user.email}</p>
     <ul className="mt-6 divide-y divide-line border-y border-line">
@@ -29,6 +29,7 @@ export default function Account() {
       <li><Link className={row} href="/app/orders">Your orders<ChevronRight aria-hidden /></Link></li>
       <li><button className={row} onClick={() => setSheet('profile')}>Edit details<ChevronRight aria-hidden /></button></li><li><button className={row} onClick={() => setSheet('password')}>Change password<ChevronRight aria-hidden /></button></li></ul>
     <div className="mt-6 flex flex-wrap gap-3"><button className="btn btn-quiet" onClick={signOut}>Sign out</button>{user.role !== 'admin' && <button className="btn bg-white !text-stop" onClick={() => setSheet('delete')}>Delete account</button>}</div>
+    <p className="mt-6 text-sm text-slate"><Link className="link" href="/privacy">Privacy Policy</Link></p>
     {sheet === 'profile' && <Sheet title="Edit details" onClose={close}><Profile user={user} setUser={setUser} done={close} /></Sheet>}
     {sheet === 'password' && <Sheet title="Change password" onClose={close}><Password done={close} /></Sheet>}
     {sheet === 'delete' && <Sheet title="Delete your account?" onClose={close}><Remove /></Sheet>}
