@@ -1,13 +1,6 @@
 node_modules/
 .next/
-
-.env
-.env.local
-.env.*.local
-server/.env
-web/.env.local
-
-!.env.example
-!**/.env.example
-!web/.env.production
 *.log
+
+# Keep VPS secrets off GitHub — use server/.env only on the Hostinger server.
+server/.env
