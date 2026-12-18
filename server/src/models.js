@@ -22,6 +22,25 @@ const userSchema = new Schema({
   tokenVersion: { type: Number, default: 0 },
 }, opts);
 
+const kycDocSchema = new Schema({
+  kind: { type: String, enum: ['identity', 'pan', 'business', 'bank'], required: true },
+  docType: String,
+  number: String,
+  holderName: String,
+  ifsc: String,
+  file: { id: String, format: String, bytes: Number },
+  status: { type: String, enum: ['pending', 'accepted', 'rejected'], default: 'pending' },
+  note: String,
+  uploadedAt: { type: Date, default: Date.now },
+}, { _id: false });
+
+const kycHistorySchema = new Schema({
+  at: { type: Date, default: Date.now },
+  by: { type: Schema.Types.ObjectId, ref: 'User' },
+  action: String,
+  note: String,
+}, { _id: false });
+
 const vendorSchema = new Schema({
   user: { ...ref('User'), unique: true },
   businessName: { type: String, required: true },
@@ -29,6 +48,15 @@ const vendorSchema = new Schema({
   city: { type: String, default: '' },
   logo: String,
   status: { type: String, enum: ['pending', 'approved', 'suspended'], default: 'pending', index: true },
+  kyc: {
+    status: { type: String, enum: ['not_submitted', 'submitted', 'verified', 'rejected'], default: 'not_submitted' },
+    submittedAt: Date,
+    reviewedAt: Date,
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    note: String,
+    documents: [kycDocSchema],
+    history: [kycHistorySchema],
+  },
 }, opts);
 
 const categorySchema = new Schema({

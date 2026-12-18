@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import { ImageInput, Title } from '@/components/panel';
 import { ErrorNote, Field, Load, Submit } from '@/components/ui';
 import { api, formData, useAction, useGet } from '@/lib/api';
@@ -11,5 +12,8 @@ function Form({ vendor: v, onSaved }) {
 }
 export default function Profile() {
   const q = useGet('/vendor/summary');
-  return <><Title>Shop details</Title><Load q={q}>{(d) => <Form vendor={d.vendor} onSaved={() => q.mutate()} />}</Load></>;
+  return <><Title>Shop details</Title><Load q={q}>{(d) => <>
+    {d.kycStatus === 'verified' && <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#e1f5ec] px-4 py-2 font-semibold text-go"><ShieldCheck size={18} aria-hidden />Verified business</p>}
+    <Form vendor={d.vendor} onSaved={() => q.mutate()} />
+  </>}</Load></>;
 }

@@ -1,13 +1,20 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { cancelOrder } from '../commerce.js';
+import { isProd } from '../config.js';
 import { checkId, fail, found, paginate, parse, requireVendor, rupees, text } from '../http.js';
+import {
+  allKindsPresent, canEditKyc, ensureKyc, kycUpload, kycView, KYC_KINDS, pushHistory,
+  replaceDocument, sendKycFile, validateFields,
+} from '../kyc.js';
 import { Category, Order, Product } from '../models.js';
 import { isOwnImage, upload } from '../uploads.js';
 
 const r = Router();
 export default r;
 r.param('id', checkId);
+const kycLimit = rateLimit({ windowMs: 15 * 60_000, limit: isProd ? 40 : 500, message: { error: 'Too many uploads. Wait a few minutes and try again.' } });
 r.use(requireVendor);
 
 export const checkImage = (next, old) => { if (next && next !== old && !isOwnImage(next)) fail(400, 'Upload the image first'); };
@@ -21,11 +28,41 @@ r.get('/summary', async (req, res) => {
     Product.find({ vendor, active: true, stock: { $lte: 5 } }).select('name stock').limit(5),
   ]);
   const of = (s) => byStatus.find((x) => x._id === s) ?? { count: 0, total: 0, commission: 0 };
+  const kyc = ensureKyc(req.vendor);
   res.json({
     vendor: req.vendor, products, lowStock, newOrders: of('placed').count, inProgress: of('accepted').count + of('dispatched').count,
     delivered: of('delivered').count, earned: of('delivered').total - of('delivered').commission,
+    kycStatus: kyc.status, verifyBadge: kyc.status !== 'verified',
   });
 });
+
+r.get('/kyc', (req, res) => res.json({ kyc: kycView(req.vendor) }));
+r.param('kind', (_req, _res, next, kind) => next(KYC_KINDS.includes(kind) ? undefined : fail(404, 'Not found')));
+r.post('/kyc/documents/:kind', kycLimit, kycUpload, async (req, res) => {
+  const kind = req.params.kind;
+  if (!canEditKyc(req.vendor, kind)) fail(409, 'These documents are locked while we review them');
+  if (!req.file?.buffer) fail(400, 'Choose a file to upload');
+  const fields = validateFields(kind, req.body);
+  await replaceDocument(req.vendor, kind, fields, req.file.buffer);
+  await req.vendor.save();
+  res.status(201).json({ kyc: kycView(req.vendor) });
+});
+r.post('/kyc/submit', kycLimit, async (req, res) => {
+  const k = ensureKyc(req.vendor);
+  if (!['not_submitted', 'rejected'].includes(k.status) && !k.documents.some((d) => d.status === 'rejected')) {
+    fail(409, 'Your documents are already with ExpoLink for review');
+  }
+  if (!allKindsPresent(req.vendor)) fail(400, 'Upload all four documents before submitting');
+  k.status = 'submitted';
+  k.submittedAt = new Date();
+  k.note = undefined;
+  for (const doc of k.documents) { doc.status = 'pending'; doc.note = undefined; }
+  pushHistory(req.vendor, req.user, 'submitted', 'Vendor submitted KYC');
+  req.vendor.markModified('kyc');
+  await req.vendor.save();
+  res.json({ kyc: kycView(req.vendor) });
+});
+r.get('/kyc/documents/:kind/file', async (req, res) => sendKycFile(req, res, req.vendor, req.params.kind));
 r.put('/profile', async (req, res) => {
   const data = parse(z.object({ businessName: text(120), description: z.string().trim().max(1000), city: text(80), logo: z.string().max(500).optional() }), req.body);
   checkImage(data.logo, req.vendor.logo);

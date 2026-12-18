@@ -16,12 +16,39 @@ const people = {};
 const PASS = 'test-password-1';
 function client() {
   let cookie = '';
-  return async (method, path, body, headers = { 'x-expolink': '1' }) => {
-    const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json', cookie, ...headers }, body: body && JSON.stringify(body) });
+  const call = async (method, path, body, headers = { 'x-expolink': '1' }) => {
+    const json = !(body instanceof FormData);
+    const res = await fetch(base + path, {
+      method, headers: { ...(json && body && { 'content-type': 'application/json' }), cookie, ...headers },
+      body: body && (json ? JSON.stringify(body) : body),
+    });
     const set = res.headers.getSetCookie()[0];
     if (set) cookie = set.split(';')[0];
-    return { ...(await res.json()), status: res.status };
+    const data = await res.json().catch(() => ({}));
+    return { ...data, status: res.status };
   };
+  call.upload = (path, form) => call('POST', path, form);
+  return call;
+}
+const pdfBlob = () => new Blob([Buffer.from('%PDF-1.4\nkyc-test')], { type: 'application/pdf' });
+const kycFields = {
+  identity: { docType: 'masked_aadhaar', number: '1234' },
+  pan: { pan: 'ABCDE1234F' },
+  business: { docType: 'gst_certificate', number: '22AAAAA0000A1Z5' },
+  bank: { docType: 'cancelled_cheque', holderName: 'Test Vendor', accountLast4: '4321', ifsc: 'HDFC0001234' },
+};
+async function uploadKyc(who, kind, extra = {}) {
+  const form = new FormData();
+  form.append('file', pdfBlob(), `${kind}.pdf`);
+  for (const [k, v] of Object.entries({ ...kycFields[kind], ...extra })) form.append(k, v);
+  return people[who].upload(`/vendor/kyc/documents/${kind}`, form);
+}
+async function submitKyc(who) { return people[who]('POST', '/vendor/kyc/submit', {}); }
+async function verifyVendorKyc(vendorId) {
+  for (const kind of ['identity', 'pan', 'business', 'bank']) {
+    assert.equal((await people.boss('POST', `/admin/vendors/${vendorId}/kyc/documents/${kind}`, { status: 'accepted' })).status, 200);
+  }
+  return people.boss('POST', `/admin/vendors/${vendorId}/kyc/verify`, {});
 }
 async function join(key, role) {
   people[key] = client();
@@ -65,7 +92,12 @@ test('products stay hidden until the vendor is approved', async () => {
   p1 = (await people.v1('POST', '/vendor/products', product)).item;
   p2 = (await people.v2('POST', '/vendor/products', { ...product, name: 'Lamp', price: 55, minQty: 1 })).item;
   assert.equal((await client()('GET', '/products')).total, 0);
-  for (const v of (await people.boss('GET', '/admin/vendors')).items) assert.equal((await people.boss('POST', `/admin/vendors/${v._id}/status`, { status: 'approved' })).status, 200);
+  for (const v of (await people.boss('GET', '/admin/vendors')).items) assert.equal((await people.boss('POST', `/admin/vendors/${v._id}/status`, { status: 'approved' })).status, 409);
+  for (const who of ['v1', 'v2']) {
+    for (const kind of ['identity', 'pan', 'business', 'bank']) assert.equal((await uploadKyc(who, kind)).status, 201);
+    assert.equal((await submitKyc(who)).status, 200);
+  }
+  for (const v of (await people.boss('GET', '/admin/vendors')).items) assert.equal((await verifyVendorKyc(v._id)).status, 200);
   assert.equal((await client()('GET', '/products')).total, 2);
   assert.equal((await client()('GET', '/products?max=60')).items[0].name, 'Lamp');
   assert.equal((await client()('GET', '/products?q=(')).total, 0);
@@ -182,3 +214,61 @@ test('account deletion waits for open orders, then erases the person', async () 
   assert.equal(await m.User.countDocuments({ email: 'buyer@x.test' }), 0);
 });
 test('uploads explain when Cloudinary is not set up', async () => assert.equal((await people.v1('POST', '/vendor/uploads', {})).status, 503));
+
+test('vendor KYC: upload, review, and privacy rules', async () => {
+  await join('v3', 'vendor');
+  const leak = (obj) => JSON.stringify(obj);
+  const vendors = (await people.boss('GET', '/admin/vendors')).items;
+  const row = vendors.find((v) => v.businessName === 'v3 co');
+  assert.ok(row);
+  const kinds = ['identity', 'pan', 'business', 'bank'];
+
+  assert.equal((await submitKyc('v3')).status, 400);
+  const badAadhaar = new FormData();
+  badAadhaar.append('file', pdfBlob(), 'id.pdf');
+  badAadhaar.append('docType', 'masked_aadhaar');
+  badAadhaar.append('number', '123456789012');
+  assert.equal((await people.v3.upload('/vendor/kyc/documents/identity', badAadhaar)).status, 400);
+
+  const badFile = new FormData();
+  badFile.append('file', new Blob([Buffer.from('not-a-real-file')]), 'fake.pdf');
+  badFile.append('docType', 'masked_aadhaar');
+  badFile.append('number', '9999');
+  assert.equal((await people.v3.upload('/vendor/kyc/documents/identity', badFile)).status, 400);
+
+  const big = new FormData();
+  big.append('file', new Blob([Buffer.alloc(5 * 1024 * 1024 + 1, 37)]), 'big.pdf');
+  big.append('docType', 'masked_aadhaar');
+  big.append('number', '1111');
+  assert.equal((await people.v3.upload('/vendor/kyc/documents/identity', big)).status, 400);
+
+  for (const kind of kinds) assert.equal((await uploadKyc('v3', kind)).status, 201);
+  const peek = await people.v3('GET', '/vendor/kyc');
+  assert.equal(peek.kyc.documents.find((d) => d.kind === 'identity').number, '1234');
+  assert.doesNotMatch(leak(peek), /ABCDE1234F/);
+  assert.doesNotMatch(leak(peek), /123456789012/);
+
+  const p = (await people.v3('POST', '/vendor/products', { ...product, name: 'KYC rug' })).item;
+  assert.equal(p.listed, false);
+  assert.equal((await submitKyc('v3')).status, 200);
+
+  const filePath = '/vendor/kyc/documents/identity/file';
+  assert.equal((await people.v2('GET', `/admin/vendors/${row._id}/kyc/identity/file`)).status, 403);
+  assert.equal((await client()('GET', filePath)).status, 401);
+  assert.equal((await people.boss('GET', filePath)).status, 403);
+  assert.equal((await people.v3('GET', filePath)).status, 200);
+  assert.equal((await people.boss('GET', `/admin/vendors/${row._id}/kyc/identity/file`)).status, 200);
+
+  assert.equal((await people.boss('POST', `/admin/vendors/${row._id}/status`, { status: 'approved' })).status, 409);
+  assert.equal((await people.boss('POST', `/admin/vendors/${row._id}/kyc/documents/identity`, { status: 'rejected' })).status, 400);
+  assert.equal((await verifyVendorKyc(row._id)).status, 200);
+  assert.equal((await m.Vendor.findById(row._id)).status, 'approved');
+  assert.equal((await m.Product.findById(p._id)).listed, true);
+
+  assert.equal((await people.boss('POST', `/admin/vendors/${row._id}/kyc/reject`, { note: 'Please resend bank proof' })).status, 200);
+  assert.equal((await uploadKyc('v3', 'bank')).status, 201);
+  assert.equal((await submitKyc('v3')).status, 200);
+  assert.equal((await people.boss('POST', `/admin/vendors/${row._id}/kyc/documents/bank`, { status: 'rejected', note: 'Blurry scan' })).status, 200);
+  assert.equal((await uploadKyc('v3', 'bank')).status, 201);
+  assert.equal((await submitKyc('v3')).status, 200);
+});

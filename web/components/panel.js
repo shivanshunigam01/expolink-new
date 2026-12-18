@@ -2,7 +2,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Boxes, CalendarDays, ImagePlus, IndianRupee, LayoutDashboard, LoaderCircle, LogOut, Mail, MoreHorizontal, Package, ScanLine, Settings, Store, Ticket, UserRound, Users, X } from 'lucide-react';
+import { Boxes, CalendarDays, ImagePlus, IndianRupee, LayoutDashboard, LoaderCircle, LogOut, Mail, MoreHorizontal, Package, ScanLine, Settings, ShieldCheck, Store, Ticket, UserRound, Users, X } from 'lucide-react';
 import { api, useAction, useGet, useUser } from '@/lib/api';
 import { longDate, photo, rupees } from '@/lib/format';
 import { useCountUp } from '@/lib/motion';
@@ -16,14 +16,14 @@ const adminPrimary = new Set(['/admin', '/admin/orders', '/admin/vendors', '/adm
 const icons = {
   '/admin': LayoutDashboard, '/admin/vendors': Store, '/admin/users': Users, '/admin/orders': Package, '/admin/expos': CalendarDays, '/admin/tickets': Ticket,
   '/admin/gate': ScanLine, '/admin/money': IndianRupee, '/admin/messages': Mail, '/admin/settings': Settings,
-  '/vendor': LayoutDashboard, '/vendor/orders': Package, '/vendor/products': Boxes, '/vendor/profile': Store, '/vendor/account': UserRound, '/app/account': UserRound,
+  '/vendor': LayoutDashboard, '/vendor/verify': ShieldCheck, '/vendor/orders': Package, '/vendor/products': Boxes, '/vendor/profile': Store, '/vendor/account': UserRound, '/app/account': UserRound,
 };
 // Admin counts that need a look, shown as badges in the menu. Refreshed every 30 seconds.
 function useBadges(role) {
   const { data } = useGet(role === 'admin' ? '/admin/summary' : '/vendor/summary', { refreshInterval: 30_000 });
   if (!data) return {};
   return role === 'admin' ? { '/admin/vendors': data.pendingVendors, '/admin/money': data.refundsDue, '/admin/messages': data.messages, '/admin/orders': data.newOrders }
-    : { '/vendor/orders': data.newOrders };
+    : { '/vendor/orders': data.newOrders, ...(data.verifyBadge ? { '/vendor/verify': 1 } : {}) };
 }
 const Badge = ({ n, light }) => (n > 0 ? <span key={n} className={`pop num ml-auto min-w-6 rounded-full px-1.5 text-center text-xs font-bold leading-6 ${light ? 'bg-violet text-white' : 'bg-[#ff5f8a] text-white'}`}><span className="sr-only">, </span>{n > 99 ? '99+' : n}<span className="sr-only"> waiting</span></span> : null);
 
@@ -75,7 +75,7 @@ function AdminTabs({ path, links, signOut }) {
 }
 function VendorTabs({ links, path }) {
   const root = links[0][0], badges = useBadges('vendor');
-  const short = { '/vendor': 'Home', '/vendor/profile': 'Shop' };
+  const short = { '/vendor': 'Home', '/vendor/verify': 'Verify', '/vendor/profile': 'Shop' };
   const on = (href) => (href === root ? path === root : path.startsWith(href));
   return (
     <nav className="glass fixed inset-x-0 bottom-0 z-10 border-t border-line/70 pb-safe lg:hidden" aria-label="Vendor">
@@ -86,7 +86,7 @@ function VendorTabs({ links, path }) {
             <span className="relative grid place-items-center">
               <span aria-hidden className={`absolute -inset-x-3.5 -inset-y-1 rounded-full bg-[#e4ecfe] transition-[opacity,transform] duration-300 [transition-timing-function:var(--ease-spring)] ${active ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
               <Icon size={23} strokeWidth={active ? 2.4 : 1.9} className="relative" aria-hidden />
-              {href === '/vendor/orders' && badges[href] > 0 && <span key={badges[href]} className="bump num absolute -right-2.5 -top-1.5 min-w-[1.1rem] rounded-full bg-violet px-1 text-center text-[.7rem] font-bold leading-[1.1rem] text-white shadow-[0_0_0_2px_white]"><span className="sr-only">new orders: </span>{badges[href] > 9 ? '9+' : badges[href]}</span>}
+              {(href === '/vendor/orders' || href === '/vendor/verify') && badges[href] > 0 && <span key={badges[href]} className="bump num absolute -right-2.5 -top-1.5 min-w-[1.1rem] rounded-full bg-violet px-1 text-center text-[.7rem] font-bold leading-[1.1rem] text-white shadow-[0_0_0_2px_white]"><span className="sr-only">{href === '/vendor/orders' ? 'new orders: ' : 'verify: '}</span>{badges[href] > 9 ? '9+' : badges[href]}</span>}
             </span>{name}
           </Link>);
       })}</div>

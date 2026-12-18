@@ -7,7 +7,24 @@
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { config, isProd } from './config.js';
+import { storeKycFile } from './kyc.js';
 import { Category, Expense, Expo, Message, Order, Payment, Product, Ticket, User, Vendor } from './models.js';
+
+const demoPdf = Buffer.from('%PDF-1.4\n% ExpoLink sample KYC\n');
+
+const demoVerifiedKyc = (adminId) => ({
+  status: 'verified',
+  submittedAt: new Date(Date.now() - 864e5 * 30),
+  reviewedAt: new Date(Date.now() - 864e5 * 28),
+  reviewedBy: adminId,
+  documents: [
+    { kind: 'identity', docType: 'masked_aadhaar', number: '4321', status: 'accepted', file: { id: 'seed-placeholder', format: 'pdf', bytes: 0 }, uploadedAt: new Date() },
+    { kind: 'pan', docType: 'business_pan', number: 'AABCU****3F', status: 'accepted', file: { id: 'seed-placeholder', format: 'pdf', bytes: 0 }, uploadedAt: new Date() },
+    { kind: 'business', docType: 'gst_certificate', number: '07*********3Z5', status: 'accepted', file: { id: 'seed-placeholder', format: 'pdf', bytes: 0 }, uploadedAt: new Date() },
+    { kind: 'bank', docType: 'cancelled_cheque', number: '9876', holderName: 'Demo account', ifsc: 'HDFC0001234', status: 'accepted', file: { id: 'seed-placeholder', format: 'pdf', bytes: 0 }, uploadedAt: new Date() },
+  ],
+  history: [{ at: new Date(Date.now() - 864e5 * 28), by: adminId, action: 'verified', note: 'Sample data' }],
+});
 
 const categories = ['Carpets', 'Lighting', 'Sound', 'Flowers', 'Furniture', 'Displays', 'Branding', 'Staffing']
   .map((name, order) => ({ name, slug: name.toLowerCase(), order }));
@@ -71,7 +88,7 @@ const passwordHash = await bcrypt.hash(password, 12);
 const person = (name, email, role, company) =>
   User.create({ name, email, role, company, phone: '9000000000', passwordHash });
 
-await person('ExpoLink Admin', 'admin@expolink.test', 'admin');
+const adminUser = await person('ExpoLink Admin', 'admin@expolink.test', 'admin');
 const buyer = await person('Asha Verma', 'exhibitor@expolink.test', 'exhibitor', 'Verma Textiles');
 const visitor = await person('Kabir Sethi', 'visitor@expolink.test', 'visitor');
 await person('Meera Joshi', 'visitor2@expolink.test', 'visitor');
@@ -119,6 +136,7 @@ for (const [businessName, key, city, description, rows] of shops) {
     description,
     logo: pic(`vendor-${key}`, 512, 512),
     status: 'approved',
+    kyc: demoVerifiedKyc(adminUser._id),
   });
   for (const [name, category, photoKey, price, unit, minQty, stock, about] of rows) {
     products.push(await Product.create({
@@ -137,12 +155,30 @@ for (const [businessName, key, city, description, rows] of shops) {
 }
 
 const waiting = await person('Printwala team', 'printwala@expolink.test', 'vendor', 'Printwala Signage');
-await Vendor.create({
+const printVendor = await Vendor.create({
   user: waiting._id,
   businessName: 'Printwala Signage',
   city: 'Jaipur',
   description: 'Standees, flex and foam-board signage. Awaiting admin approval.',
   logo: pic('vendor-printwala', 512, 512),
+});
+const printDocs = [];
+for (const [kind, fields] of [
+  ['identity', { docType: 'pan_card', number: 'ID-SEED-01' }],
+  ['pan', { docType: 'business_pan', number: 'AAACL****6C' }],
+  ['business', { docType: 'udyam', number: 'UDYAM-RJ-00-0001234' }],
+  ['bank', { docType: 'cancelled_cheque', number: '5544', holderName: 'Printwala Signage', ifsc: 'ICIC0001234' }],
+]) {
+  const file = await storeKycFile(printVendor.id, kind, demoPdf, 'pdf');
+  printDocs.push({ kind, ...fields, file, status: 'pending', uploadedAt: new Date() });
+}
+await Vendor.updateOne({ _id: printVendor._id }, {
+  kyc: {
+    status: 'submitted',
+    submittedAt: new Date(),
+    documents: printDocs,
+    history: [{ at: new Date(), action: 'submitted', note: 'Vendor submitted KYC' }],
+  },
 });
 
 const ist = new Date(Date.now() + 330 * 60_000);
@@ -299,7 +335,7 @@ console.log('  admin@expolink.test       — admin panel');
 console.log('  exhibitor@expolink.test   — buyer / exhibitor (orders & paid pass)');
 console.log('  visitor@expolink.test     — visitor (free ticket)');
 console.log('  floorline@expolink.test   — approved vendor (and other *@expolink.test vendors)');
-console.log('  printwala@expolink.test   — vendor pending approval');
+console.log('  printwala@expolink.test   — vendor with KYC submitted (review in admin)');
 console.log('');
 
 await mongoose.disconnect();

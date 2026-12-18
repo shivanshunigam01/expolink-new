@@ -24,7 +24,7 @@ function Sales({ days }) {
 }
 function Attention({ d }) {
   const items = [
-    [d.pendingVendors, 'vendor waiting for approval', 'vendors waiting for approval', '/admin/vendors?status=pending', Store, 'bg-[#fdf0dc] text-wait'],
+    [d.pendingVendors, 'vendor KYC to review', 'vendor KYCs to review', '/admin/vendors?kyc=submitted', Store, 'bg-[#fdf0dc] text-wait'],
     [d.refundsDue, 'refund to make', 'refunds to make', '/admin/money#refunds', Undo2, 'bg-[#fbe9ec] text-stop'],
     [d.messages, 'unread message', 'unread messages', '/admin/messages', Mail, 'bg-[#e4ecfe] text-blue'],
     [d.newOrders, 'order not accepted yet', 'orders not accepted yet', '/admin/orders?status=placed', Package, 'bg-[#efe6fd] text-violet'],

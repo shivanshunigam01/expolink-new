@@ -15,7 +15,7 @@ function Form({ mode }) {
     const { user } = await api('POST', `/auth/${mode}`, { ...data, ...(company && { company }) });
     await mutate(() => true, undefined, { revalidate: false }); // nothing cached for a previous user survives
     await mutate('/auth/me', { user }, { revalidate: false });
-    router.replace(safeNext(next, homeFor(user.role)));
+    router.replace(safeNext(next, join && user.role === 'vendor' ? '/vendor/verify' : homeFor(user.role)));
   });
   return (
     <main className="mx-auto max-w-md px-5 py-8 pb-safe pt-safe">

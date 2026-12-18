@@ -43,7 +43,16 @@ Needs Node 20.12+ and a MongoDB address (local, or a free Atlas cluster).
 3. Open **http://localhost:3002** (the web `dev` / `start` scripts use port **3002**)
 
 Sample accounts (development only) all use `SEED_PASSWORD` from `server/.env`:
-`admin@expolink.test`, `exhibitor@expolink.test`, `visitor@expolink.test`, `floorline@expolink.test` (vendor), `printwala@expolink.test` (vendor awaiting approval).
+`admin@expolink.test`, `exhibitor@expolink.test`, `visitor@expolink.test`, `floorline@expolink.test` (approved vendor with verified KYC), `printwala@expolink.test` (vendor with KYC submitted — review in Admin → Vendors).
+
+### Vendor sign-up and KYC
+
+1. A new vendor registers → they land on **Verify your business** (`/vendor/verify`).
+2. They upload four documents (owner ID, business PAN, registration proof, bank proof), then **Submit for review**. Products can be added but stay off the marketplace until approval.
+3. Admins review KYC under **Admin → Vendors** (filter **Needs review**). Open a vendor, accept or reject each document, then **Approve vendor** when all four are accepted. Direct “Approve” without verified KYC is blocked.
+4. **KYC files** are stored as **private** Cloudinary assets (`type: authenticated`, folder `expolink-kyc`) when `CLOUDINARY_*` keys are set in `server/.env`. Without Cloudinary (local dev/tests), files go to `server/storage/kyc/` (git-ignored). They are never public URLs; only the owning vendor and admins can open them via short-lived signed links.
+5. Product listing images still use the public Cloudinary upload route — KYC never uses that path.
+6. Production needs real **Cloudinary** credentials for both product images and KYC storage.
 
 Run the API tests with `npm test` in `server/`. They use a separate `expolink_test` database and delete it afterwards. Never point tests at production MongoDB.
 

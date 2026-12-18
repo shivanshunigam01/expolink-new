@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { endSession, fail, parse, requireUser, startSession, text } from '../http.js';
+import { deleteVendorKyc } from '../kyc.js';
 import { Order, Product, User, Vendor } from '../models.js';
 import { isProd } from '../config.js';
 
@@ -79,6 +80,7 @@ r.post('/delete-account', requireUser, limit, async (req, res) => {
     fail(409, 'Finish or cancel your open orders first');
   }
   if (vendor) {
+    await deleteVendorKyc(vendor);
     await Vendor.updateOne({ _id: vendor._id }, { status: 'suspended' });
     await Product.updateMany({ vendor: vendor._id }, { active: false, listed: false });
   }

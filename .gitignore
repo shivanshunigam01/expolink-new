@@ -4,3 +4,4 @@ node_modules/
 
 # Keep VPS secrets off GitHub — use server/.env only on the Hostinger server.
 server/.env
+server/storage/

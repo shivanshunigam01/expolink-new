@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { cancelExpo, cancelOrder } from '../commerce.js';
 import { checkId, fail, found, objectId, paginate, parse, requireRole, rupees, search, text } from '../http.js';
+import {
+  approveVendor, docFor, ensureKyc, kycView, KYC_KINDS, pushHistory, sendKycFile, vendorListKyc,
+} from '../kyc.js';
 import { Category, Expense, Expo, Message, Order, Payment, Product, Ticket, User, Vendor, getSettings, saveSettings } from '../models.js';
 import { upload } from '../uploads.js';
 import { startOfToday } from './catalog.js';
@@ -20,7 +23,8 @@ r.get('/summary', async (_req, res) => {
   const since = new Date(startOfToday().getTime() - 13 * 864e5);
   const counted = { status: { $in: ['placed', 'accepted', 'dispatched', 'delivered'] } };
   const [users, vendors, pendingVendors, orders, openOrders, upcomingExpos, ticketsSold, sales, commission, ticketRevenue, costs, refundOrders, refundTickets, refundPayments, messages, daily, newOrders] = await Promise.all([
-    User.countDocuments({ role: { $ne: 'admin' }, status: { $ne: 'deleted' } }), Vendor.countDocuments(), Vendor.countDocuments({ status: 'pending' }),
+    User.countDocuments({ role: { $ne: 'admin' }, status: { $ne: 'deleted' } }), Vendor.countDocuments(),
+    Vendor.countDocuments({ 'kyc.status': 'submitted' }),
     Order.countDocuments(counted), Order.countDocuments({ status: { $in: ['placed', 'accepted', 'dispatched'] } }),
     Expo.countDocuments({ status: 'published', endDate: { $gte: startOfToday() } }), Ticket.countDocuments({ status: { $in: ['valid', 'used'] } }),
     sum(Order, counted, 'total'), sum(Order, { status: 'delivered' }, 'commission'), sum(Ticket, { paymentStatus: 'paid' }, 'price'), sum(Expense, {}, 'amount'),
@@ -56,12 +60,95 @@ r.get('/vendors', async (req, res) => {
   const filter = {};
   if (['pending', 'approved', 'suspended'].includes(req.query.status)) filter.status = req.query.status;
   if (req.query.q) filter.businessName = search(req.query.q);
-  res.json(await paginate(req, Vendor.find(filter).sort('-createdAt').populate('user', 'name email phone status'), Vendor.countDocuments(filter)));
+  if (req.query.kyc === 'submitted') filter['kyc.status'] = 'submitted';
+  if (req.query.kyc === 'verified') filter['kyc.status'] = 'verified';
+  if (req.query.kyc === 'rejected') filter['kyc.status'] = 'rejected';
+  if (req.query.kyc === 'missing') {
+    filter.status = 'approved';
+    filter['kyc.status'] = { $ne: 'verified' };
+  }
+  const query = Vendor.find(filter).sort('-createdAt').populate('user', 'name email phone status');
+  const page = await paginate(req, query, Vendor.countDocuments(filter));
+  page.items = page.items.map((v) => {
+    const doc = v.toObject();
+    doc.kycSummary = vendorListKyc(v);
+    return doc;
+  });
+  res.json(page);
+});
+r.get('/vendors/:id', async (req, res) => {
+  const vendor = found(await Vendor.findById(req.params.id).populate('user', 'name email phone company status'), 'Vendor');
+  res.json({
+    vendor: {
+      id: vendor.id,
+      businessName: vendor.businessName,
+      description: vendor.description,
+      city: vendor.city,
+      status: vendor.status,
+      createdAt: vendor.createdAt,
+      user: vendor.user,
+      kyc: kycView(vendor, { includeHistory: true }),
+      kycSummary: vendorListKyc(vendor),
+    },
+  });
+});
+r.param('kind', (_req, _res, next, kind) => next(KYC_KINDS.includes(kind) ? undefined : fail(404, 'Not found')));
+r.get('/vendors/:id/kyc/:kind/file', async (req, res) => {
+  const vendor = found(await Vendor.findById(req.params.id), 'Vendor');
+  return sendKycFile(req, res, vendor, req.params.kind);
+});
+r.post('/vendors/:id/kyc/documents/:kind', async (req, res) => {
+  const vendor = found(await Vendor.findById(req.params.id), 'Vendor');
+  const { status, note } = parse(z.object({
+    status: z.enum(['accepted', 'rejected']),
+    note: z.string().trim().max(500).optional(),
+  }).refine((d) => d.status !== 'rejected' || (d.note && d.note.length >= 3), { message: 'Say why this document was rejected', path: ['note'] }), req.body);
+  const doc = docFor(vendor, req.params.kind);
+  if (!doc) fail(404, 'Document not found');
+  doc.status = status;
+  doc.note = status === 'rejected' ? note : undefined;
+  if (status === 'rejected') {
+    ensureKyc(vendor).status = 'rejected';
+    ensureKyc(vendor).note = note;
+  }
+  pushHistory(vendor, req.user, `document_${status}`, `${req.params.kind}: ${note ?? 'accepted'}`);
+  vendor.markModified('kyc');
+  await vendor.save();
+  res.json({ kyc: kycView(vendor, { includeHistory: true }) });
+});
+r.post('/vendors/:id/kyc/verify', async (req, res) => {
+  const vendor = found(await Vendor.findById(req.params.id).populate('user', 'status'), 'Vendor');
+  if (vendor.user.status === 'deleted') fail(409, 'This vendor deleted their account');
+  const k = ensureKyc(vendor);
+  if (!KYC_KINDS.every((kind) => docFor(vendor, kind)?.status === 'accepted')) {
+    fail(409, 'Accept every document before approving the vendor');
+  }
+  pushHistory(vendor, req.user, 'verified', 'Vendor approved after KYC');
+  await approveVendor(vendor, req.user);
+  res.json({ ok: true, kyc: kycView(vendor, { includeHistory: true }) });
+});
+r.post('/vendors/:id/kyc/reject', async (req, res) => {
+  const vendor = found(await Vendor.findById(req.params.id), 'Vendor');
+  const { note } = parse(z.object({ note: text(500, 3) }), req.body);
+  const k = ensureKyc(vendor);
+  k.status = 'rejected';
+  k.note = note;
+  k.reviewedAt = new Date();
+  k.reviewedBy = req.user._id;
+  vendor.status = 'pending';
+  await Product.updateMany({ vendor: vendor._id }, { listed: false });
+  pushHistory(vendor, req.user, 'rejected', note);
+  vendor.markModified('kyc');
+  await vendor.save();
+  res.json({ ok: true, kyc: kycView(vendor, { includeHistory: true }) });
 });
 r.post('/vendors/:id/status', async (req, res) => {
   const { status } = parse(z.object({ status: z.enum(['approved', 'suspended']) }), req.body);
   const vendor = found(await Vendor.findById(req.params.id).populate('user', 'status'), 'Vendor');
-  if (status === 'approved' && vendor.user.status === 'deleted') fail(409, 'This vendor deleted their account');
+  if (status === 'approved') {
+    if (ensureKyc(vendor).status !== 'verified') fail(409, 'Verify KYC first');
+    if (vendor.user.status === 'deleted') fail(409, 'This vendor deleted their account');
+  }
   vendor.status = status;
   await vendor.save();
   await Product.updateMany({ vendor: vendor._id }, { listed: status === 'approved' });
